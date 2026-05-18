@@ -1,44 +1,31 @@
 <?php
-// Veritabanı bağlantı bilgileri
-$servername = "localhost";
-$username = "root";
-$password = "";
-$database = "localconnect";
+header('Content-Type: application/json');
 
-// Veritabanı bağlantısını oluştur
-$conn = new mysqli($servername, $username, $password, $database);
-
-// Bağlantıyı kontrol et
+$conn = new mysqli("localhost", "root", "", "localconnect");
 if ($conn->connect_error) {
-    die("Veritabanı bağlantısı başarısız: " . $conn->connect_error);
+    http_response_code(500);
+    echo json_encode(['error' => 'Database connection failed']);
+    exit;
 }
 
-// Get request'ten gelen classId parametresini al
-$classId = $_GET['classId'];
+$classId = isset($_GET['classId']) ? intval($_GET['classId']) : 0;
 
-// Sorguyu hazırla ve tarih formatını ayarla
-$sql = "SELECT `date`, `start_time`, `end_time`, `class_name` FROM `reservation` WHERE `classes_id` = $classId AND `class_status` = 'NotAvailable'";
+$stmt = $conn->prepare(
+    "SELECT `date`, `start_time`, `end_time`, `class_name`
+     FROM `reservation`
+     WHERE `classes_id` = ? AND `class_status` = 'NotAvailable'"
+);
+$stmt->bind_param("i", $classId);
+$stmt->execute();
+$result = $stmt->get_result();
 
-// Sorguyu çalıştır ve sonuçları al
-$result = $conn->query($sql);
-
-// Eğer sorgu başarılıysa
-if ($result) {
-    // Sonuçları bir dizi olarak depola
-    $data = array();
-
-    // Sonuçları diziye dönüştür
-    while ($row = $result->fetch_assoc()) {
-        $data[] = $row;
-    }
-
-    // Diziyi JSON formatına dönüştür ve yazdır
-    echo json_encode($data);
-} else {
-    // Sorgu başarısız ise hata mesajı yazdır
-    echo json_encode(array('error' => 'Failed to load unavailable class data'));
+$data = [];
+while ($row = $result->fetch_assoc()) {
+    $data[] = $row;
 }
 
-// Veritabanı bağlantısını kapat
+echo json_encode($data);
+
+$stmt->close();
 $conn->close();
 ?>

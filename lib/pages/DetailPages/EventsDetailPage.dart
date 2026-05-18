@@ -3,25 +3,28 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:intl/intl.dart';
-import 'package:datetime_picker_formfield/datetime_picker_formfield.dart';
 
 class EventCreatorApp extends StatelessWidget {
+  const EventCreatorApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Events App',
       theme: ThemeData(
-        primarySwatch: Colors.blue,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
-      home: EventControllerPage(),
-      debugShowCheckedModeBanner: false, // This line removes the debug banner
+      home: const EventControllerPage(),
+      debugShowCheckedModeBanner: false,
     );
   }
 }
 
 class EventControllerPage extends StatefulWidget {
+  const EventControllerPage({super.key});
+
   @override
-  _EventControllerPageState createState() => _EventControllerPageState();
+  State<EventControllerPage> createState() => _EventControllerPageState();
 }
 
 class _EventControllerPageState extends State<EventControllerPage> {
@@ -53,6 +56,35 @@ class _EventControllerPageState extends State<EventControllerPage> {
     }
   }
 
+  Future<void> _pickDateTime() async {
+    DateTime? currentValue;
+    if (_dateTimeController.text.isNotEmpty) {
+      try {
+        currentValue = format.parse(_dateTimeController.text);
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      initialDate: currentValue ?? DateTime.now(),
+      lastDate: DateTime(2100),
+    );
+    if (date == null) return;
+
+    if (!mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(currentValue ?? DateTime.now()),
+    );
+
+    final combined = time == null
+        ? date
+        : DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    _dateTimeController.text = format.format(combined);
+  }
+
   Future<void> addEvent() async {
     final String eventName = _eventNameController.text;
     final String description = _descriptionController.text;
@@ -67,8 +99,7 @@ class _EventControllerPageState extends State<EventControllerPage> {
       },
     );
 
-    print('Response status: ${response.statusCode}');
-    print('Response body: ${response.body}');
+    if (!mounted) return;
 
     if (response.statusCode == 200) {
       final responseData = json.decode(response.body);
@@ -78,14 +109,14 @@ class _EventControllerPageState extends State<EventControllerPage> {
         _descriptionController.clear();
         _dateTimeController.clear();
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Event created successfully')));
+            const SnackBar(content: Text('Event created successfully')));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(responseData['message'])));
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to create event')));
+          const SnackBar(content: Text('Failed to create event')));
       throw Exception('Failed to create event');
     }
   }
@@ -94,14 +125,14 @@ class _EventControllerPageState extends State<EventControllerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Event Controller'),
+        title: const Text('Event Controller'),
         leading: IconButton(
-          icon: Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back),
           onPressed: () {
             Navigator.pushAndRemoveUntil(
               context,
-              MaterialPageRoute(builder: (context) => HomeScreen()),
-                  (route) => false,
+              MaterialPageRoute(builder: (context) => const HomeScreen()),
+              (route) => false,
             );
           },
         ),
@@ -111,84 +142,72 @@ class _EventControllerPageState extends State<EventControllerPage> {
           Expanded(
             flex: 1,
             child: Container(
-              padding: EdgeInsets.all(16.0),
+              padding: const EdgeInsets.all(16.0),
               color: Colors.grey[200],
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  const Text(
                     'Create New Event',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   TextField(
                     controller: _eventNameController,
-                    decoration: InputDecoration(labelText: 'Event Name'),
+                    decoration: const InputDecoration(labelText: 'Event Name'),
                   ),
                   TextField(
                     controller: _descriptionController,
-                    decoration: InputDecoration(labelText: 'Description'),
+                    decoration: const InputDecoration(labelText: 'Description'),
                   ),
-                  DateTimeField(
-                    controller: _dateTimeController,
-                    format: format,
-                    decoration: InputDecoration(labelText: 'Date Time'),
-                    onShowPicker: (context, currentValue) async {
-                      final date = await showDatePicker(
-                        context: context,
-                        firstDate: DateTime(1900),
-                        initialDate: currentValue ?? DateTime.now(),
-                        lastDate: DateTime(2100),
-                      );
-                      if (date != null) {
-                        final time = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay.fromDateTime(
-                              currentValue ?? DateTime.now()),
-                        );
-                        return DateTimeField.combine(date, time);
-                      } else {
-                        return currentValue;
-                      }
-                    },
+                  GestureDetector(
+                    onTap: _pickDateTime,
+                    child: AbsorbPointer(
+                      child: TextField(
+                        controller: _dateTimeController,
+                        decoration: const InputDecoration(labelText: 'Date Time'),
+                      ),
+                    ),
                   ),
-                  SizedBox(height: 20),
+                  const SizedBox(height: 20),
                   ElevatedButton(
                     onPressed: addEvent,
-                    child: Text('Create Event'),
+                    child: const Text('Create Event'),
                   ),
                 ],
               ),
             ),
           ),
-          VerticalDivider(width: 1),
+          const VerticalDivider(width: 1),
           Expanded(
             flex: 2,
             child: Container(
-              padding: EdgeInsets.all(16.0),
+              padding: const EdgeInsets.all(16.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  const Text(
                     'Recorded Events',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _events.length,
-                    itemBuilder: (context, index) {
-                      return ListTile(
-                        title: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(_events[index]['event_name'], style: TextStyle(fontWeight: FontWeight.bold)),
-                            Text(_events[index]['description']),
-                            Text(_events[index]['data_time'], style: TextStyle(color: Colors.grey)),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                )
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _events.length,
+                      itemBuilder: (context, index) {
+                        return ListTile(
+                          title: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_events[index]['event_name'],
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                              Text(_events[index]['description']),
+                              Text(_events[index]['data_time'],
+                                  style: const TextStyle(color: Colors.grey)),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  )
                 ],
               ),
             ),

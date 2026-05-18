@@ -1,33 +1,27 @@
 <?php
+header('Content-Type: application/json');
 
-$servername = "localhost";
-$email = "root";
-$password = "";
-$database = "localconnect";
-
-
-// Create connection
-$conn = new mysqli($servername,$email,$password, $database);
-
-// Check connection
-if (!$conn) {
-    echo "Database Conn Failed";
+$conn = new mysqli("localhost", "root", "", "localconnect");
+if ($conn->connect_error) {
+    http_response_code(500);
+    echo json_encode("Database connection failed");
+    exit;
 }
 
-$email = $_POST['email'];// it will come from flutter
-$password = $_POST['password'];// it will come from flutter
+$email    = $_POST['email']    ?? '';
+$password = $_POST['password'] ?? '';
 
+$stmt = $conn->prepare("SELECT password FROM users WHERE email = ?");
+$stmt->bind_param("s", $email);
+$stmt->execute();
+$result = $stmt->get_result();
 
-$sql = "SELECT * FROM users WHERE email = '".$email."' and password = '".$password."' ";
-
-$result = mysqli_query($conn, $sql);
-$count =  mysqli_num_rows($result);
-
-// Verify password
-if ($count >= 1) {
+if ($result->num_rows === 1 && password_verify($password, $result->fetch_assoc()['password'])) {
     echo json_encode("success");
 } else {
     echo json_encode("Please enter correct values or register");
 }
-?>
 
+$stmt->close();
+$conn->close();
+?>

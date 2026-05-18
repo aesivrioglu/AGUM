@@ -1,34 +1,29 @@
 <?php
+header('Content-Type: application/json');
 
-$buildingId = $_POST['buildingId'];
-$classId = $_POST['classId'];
-$comment = $_POST['comment'];
-
-// MySQL bağlantısı
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "localconnect";
-
-// Bağlantı oluşturma
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-// Bağlantıyı kontrol etme
+$conn = new mysqli("localhost", "root", "", "localconnect");
 if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+    http_response_code(500);
+    echo json_encode(['error' => 'Database connection failed']);
+    exit;
 }
 
-// SQL ile yorum eklemek
-$sql = "INSERT INTO comments (building_id, class_id, comment) VALUES ('$buildingId', '$classId', '$comment')";
+$buildingId = isset($_POST['buildingId']) ? intval($_POST['buildingId']) : 0;
+$classId    = isset($_POST['classId'])    ? intval($_POST['classId'])    : 0;
+$comment    = $_POST['comment'] ?? '';
 
-if ($conn->query($sql) === TRUE) {
-    echo "Comment added successfully";
+$stmt = $conn->prepare(
+    "INSERT INTO comments (building_id, class_id, comment) VALUES (?, ?, ?)"
+);
+$stmt->bind_param("iis", $buildingId, $classId, $comment);
+
+if ($stmt->execute()) {
+    echo json_encode(['success' => true]);
 } else {
-    echo "Error: " . $sql . "<br>" . $conn->error;
+    http_response_code(500);
+    echo json_encode(['error' => $conn->error]);
 }
 
-// Bağlantıyı kapatma
+$stmt->close();
 $conn->close();
-
 ?>
-

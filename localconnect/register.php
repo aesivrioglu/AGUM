@@ -1,34 +1,41 @@
 <?php
-$servername = "localhost";
-$username = "root";
-$email = "";
-$password = "";
-$database = "localconnect";
+header('Content-Type: application/json');
 
-// Create connection
-$conn = new mysqli($servername, $username, $password, $database);
-
-// Check connection
-if (!$conn) {
-    echo "Database Conn Failed";
+$conn = new mysqli("localhost", "root", "", "localconnect");
+if ($conn->connect_error) {
+    http_response_code(500);
+    echo json_encode("Database connection failed");
+    exit;
 }
 
-$username = $_POST['username'];
-$email = $_POST['email'];
-$password = $_POST['password'];
+$username = $_POST['username'] ?? '';
+$email    = $_POST['email']    ?? '';
+$password = $_POST['password'] ?? '';
 
+$check = $conn->prepare("SELECT 1 FROM users WHERE email = ?");
+$check->bind_param("s", $email);
+$check->execute();
+$check->store_result();
 
-$sql = "INSERT INTO users (username, email, password)
-    SELECT * FROM (SELECT '".$username."' AS username, '".$email."' AS email,'".$password."' as password) AS tmp
-    WHERE NOT EXISTS (
-        SELECT 1 FROM users WHERE email = '".$email."')";
-
-$query = mysqli_query($conn, $sql);
-
-if($query){
-    echo json_encode("Register Successed");
-}else {
+if ($check->num_rows > 0) {
     echo json_encode("This email already exist");
+    $check->close();
+    $conn->close();
+    exit;
+}
+$check->close();
+
+$hashed = password_hash($password, PASSWORD_DEFAULT);
+$stmt = $conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
+$stmt->bind_param("sss", $username, $email, $hashed);
+
+if ($stmt->execute()) {
+    echo json_encode("Register Successed");
+} else {
+    http_response_code(500);
+    echo json_encode("Registration failed");
 }
 
+$stmt->close();
+$conn->close();
 ?>

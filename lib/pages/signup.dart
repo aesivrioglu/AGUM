@@ -1,8 +1,6 @@
 import 'package:comp202/constants.dart';
 import 'package:comp202/pages/homescreen.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';

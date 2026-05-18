@@ -11,7 +11,7 @@ class RunMyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.green),
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.green)),
       home: Scaffold(
         appBar: AppBar(
           title: Text('Monthly Lunch'),

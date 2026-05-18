@@ -1,11 +1,13 @@
+import 'package:flutter/material.dart';
+
 class Exercises {
-  final icon;
-  final color;
+  final Icon icon;
+  final Color color;
   final String title;
 
   Exercises({
-    this.icon,
-    this.color,
+    required this.icon,
+    required this.color,
     required this.title,
   });
 }
