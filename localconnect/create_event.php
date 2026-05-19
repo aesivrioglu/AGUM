@@ -1,38 +1,20 @@
 <?php
+require_once __DIR__ . '/db.php';
+require_method('POST');
 
-$servername = "localhost";
-$username = "root";
-$password = "";
-$database = "localconnect";
+$f = require_post_fields(['event_name', 'description', 'data_time']);
+$conn = db_connect();
 
-// Create database connection
-$conn = new mysqli($servername, $username, $password, $database);
+$stmt = $conn->prepare(
+    "INSERT INTO events (event_name, description, data_time) VALUES (?, ?, ?)"
+);
+$stmt->bind_param("sss", $f['event_name'], $f['description'], $f['data_time']);
 
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+if (!$stmt->execute()) {
+    api_error('Failed to create event: ' . $stmt->error, 500);
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $event_name = $_POST['event_name'];
-    $description = $_POST['description'];
-    $data_time = $_POST['data_time'];
+$stmt->close();
+$conn->close();
 
-    $stmt = $conn->prepare("INSERT INTO events (event_name, description, data_time) VALUES (?, ?, ?)");
-    if (!$stmt) {
-        echo json_encode(["success" => false, "message" => "Prepare statement failed: " . $conn->error]);
-        exit;
-    }
-
-    $stmt->bind_param("sss", $event_name, $description, $data_time);
-
-    if ($stmt->execute()) {
-        echo json_encode(["success" => true, "message" => "Event created successfully"]);
-    } else {
-        echo json_encode(["success" => false, "message" => "Failed to create event: " . $stmt->error]);
-    }
-
-    $stmt->close();
-} else {
-    echo json_encode(["success" => false, "message" => "Invalid request method"]);
-}
-?>
+api_success(true);

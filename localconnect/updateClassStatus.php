@@ -1,42 +1,56 @@
 <?php
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "localconnect";
+require_once __DIR__ . '/db.php';
+require_method('PUT');
 
-$conn = new mysqli($servername, $username, $password, $dbname);
+$body = file_get_contents("php://input");
+$data = json_decode($body, true);
 
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+if (!is_array($data)) {
+    api_error('Invalid JSON body', 400);
 }
 
-$data = json_decode(file_get_contents("php://input"), true);
-$date = $data['date'];
-$start_time = $data['start_time'];
-$end_time = $data['end_time'];
-$classes = $data['classes'];
+$date       = trim($data['date']       ?? '');
+$start_time = trim($data['start_time'] ?? '');
+$end_time   = trim($data['end_time']   ?? '');
+$classes    = $data['classes'] ?? null;
 
-$sql = "UPDATE reservation SET class_status = 'NotAvailable'
-        WHERE date = ? AND class_name = ?
-        AND (
-            (start_time <= ? AND end_time > ?) OR
-            (start_time < ? AND end_time >= ?) OR
-            (start_time >= ? AND end_time <= ?)
-        )";
-$stmt = $conn->prepare($sql);
+if ($date === '' || $start_time === '' || $end_time === '') {
+    api_error('Missing required fields: date, start_time, end_time', 422);
+}
+if (!is_array($classes) || count($classes) === 0) {
+    api_error('classes must be a non-empty array', 422);
+}
+
+$conn = db_connect();
+
+$stmt = $conn->prepare(
+    "UPDATE reservation SET class_status = 'NotAvailable'
+     WHERE date = ? AND class_name = ?
+     AND (
+         (start_time <= ? AND end_time > ?) OR
+         (start_time < ? AND end_time >= ?) OR
+         (start_time >= ? AND end_time <= ?)
+     )"
+);
 
 foreach ($classes as $class_name) {
-    $stmt->bind_param("ssssssss", $date, $class_name, $start_time, $start_time, $end_time, $end_time, $start_time, $end_time);
+    $class_name = trim((string) $class_name);
+    if ($class_name === '') continue;
+    $stmt->bind_param(
+        "ssssssss",
+        $date, $class_name,
+        $start_time, $start_time,
+        $end_time,   $end_time,
+        $start_time, $end_time
+    );
     $stmt->execute();
 }
 
 if ($stmt->error) {
-    echo json_encode(["status" => "error", "message" => $stmt->error]);
-} else {
-    echo json_encode(["status" => "success", "message" => "Class status updated successfully"]);
+    api_error('Failed to update reservation: ' . $stmt->error, 500);
 }
 
 $stmt->close();
 $conn->close();
-?>
 
+api_success(true);

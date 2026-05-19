@@ -1,41 +1,33 @@
 <?php
-header('Content-Type: application/json');
+require_once __DIR__ . '/db.php';
+require_method('POST');
 
-$conn = new mysqli("localhost", "root", "", "localconnect");
-if ($conn->connect_error) {
-    http_response_code(500);
-    echo json_encode("Database connection failed");
-    exit;
+$f = require_post_fields(['username', 'email', 'password']);
+
+if (!filter_var($f['email'], FILTER_VALIDATE_EMAIL)) {
+    api_error('Invalid email address', 422);
+}
+if (strlen($f['password']) < 6) {
+    api_error('Password must be at least 6 characters', 422);
 }
 
-$username = $_POST['username'] ?? '';
-$email    = $_POST['email']    ?? '';
-$password = $_POST['password'] ?? '';
+$conn = db_connect();
 
 $check = $conn->prepare("SELECT 1 FROM users WHERE email = ?");
-$check->bind_param("s", $email);
+$check->bind_param("s", $f['email']);
 $check->execute();
 $check->store_result();
-
 if ($check->num_rows > 0) {
-    echo json_encode("This email already exist");
-    $check->close();
-    $conn->close();
-    exit;
+    api_error('Email already registered', 409);
 }
 $check->close();
 
-$hashed = password_hash($password, PASSWORD_DEFAULT);
+$hashed = password_hash($f['password'], PASSWORD_DEFAULT);
 $stmt = $conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
-$stmt->bind_param("sss", $username, $email, $hashed);
+$stmt->bind_param("sss", $f['username'], $f['email'], $hashed);
 
-if ($stmt->execute()) {
-    echo json_encode("Register Successed");
-} else {
-    http_response_code(500);
-    echo json_encode("Registration failed");
+if (!$stmt->execute()) {
+    api_error('Registration failed', 500);
 }
 
-$stmt->close();
-$conn->close();
-?>
+api_success(true);

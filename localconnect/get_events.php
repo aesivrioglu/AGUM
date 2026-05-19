@@ -1,35 +1,20 @@
 <?php
+require_once __DIR__ . '/db.php';
+require_method('GET');
 
-$servername = "localhost";
-$username = "root";
-$password = "";
-$database = "localconnect";
+$conn = db_connect();
 
-// Create database connection
-$conn = new mysqli($servername, $username, $password, $database);
+$result = $conn->query(
+    "SELECT event_id, event_name, description, data_time
+     FROM events
+     ORDER BY data_time DESC"
+);
 
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+$events = [];
+while ($row = $result->fetch_assoc()) {
+    $events[] = $row;
 }
-
-// SQL query to select all events
-$sql = "SELECT event_id, event_name, description, data_time FROM events ORDER BY data_time DESC";
-$result = $conn->query($sql);
-
-$events = array();
-
-if ($result->num_rows > 0) {
-    // Output data of each row
-    while($row = $result->fetch_assoc()) {
-        $events[] = $row;
-    }
-} else {
-    echo json_encode(array('message' => 'No events found'));
-    exit;
-}
-
-echo json_encode($events);
 
 $conn->close();
 
-?>
+api_success($events);

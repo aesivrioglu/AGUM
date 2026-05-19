@@ -1,494 +1,210 @@
-import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../../providers/reservation_provider.dart';
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class ReservationDetailPage extends StatelessWidget {
+  const ReservationDetailPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Reservation Detail Page',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-      ),
-      home: const ReservationDetailPage(),
-    );
-  }
+  Widget build(BuildContext context) => const _ReservationView();
 }
 
-class ReservationDetailPage extends StatefulWidget {
-  @override
-  _ReservationDetailPageState createState() => _ReservationDetailPageState();
-}
+class _ReservationView extends StatelessWidget {
+  const _ReservationView();
 
-class _ReservationDetailPageState extends State<ReservationDetailPage> {
-  DateTime? selectedDate;
-  TimeOfDay? startTime;
-  TimeOfDay? endTime;
-  List<Map<String, String>> availableClasses = [];
-  List<String> selectedClasses = [];
-  bool isLoading = false;
-
-  Future<void> _fetchAvailableClasses() async {
-    if (selectedDate == null || startTime == null || endTime == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Please select date, start time, and end time first!')),
-      );
-      return;
-    }
-
-    setState(() {
-      isLoading = true;
-    });
-
-    final String formattedDate = "${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}";
-    final String formattedStartTime = "${startTime!.hour.toString().padLeft(2, '0')}:${startTime!.minute.toString().padLeft(2, '0')}:00";
-    final String formattedEndTime = "${endTime!.hour.toString().padLeft(2, '0')}:${endTime!.minute.toString().padLeft(2, '0')}:00";
-
-    try {
-      var response = await http.get(
-        Uri.parse('http://10.31.19.70/localconnect/getAvailableClasses.php?date=$formattedDate&start_time=$formattedStartTime&end_time=$formattedEndTime'),
-      );
-
-      if (response.statusCode == 200) {
-        List<dynamic> data = json.decode(response.body);
-
-        // Check if data is a list of strings or maps
-        if (data.isNotEmpty && data.first is String) {
-          // If data is a list of strings
-          setState(() {
-            availableClasses = data.map((item) => {'name': item.toString()}).toList();
-          });
-        } else {
-          // If data is a list of maps
-          setState(() {
-            availableClasses = List<Map<String, String>>.from(data.map((item) => Map<String, String>.from(item)));
-          });
-        }
-
-        if (availableClasses.isEmpty) {
-          throw Exception('No available classes');
-        }
-      } else {
-        throw Exception('Failed to load data');
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
-    } finally {
-      setState(() {
-        isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _selectTime(BuildContext context, bool isStartTime) async {
-    final TimeOfDay? picked = await showTimePicker(
+  Future<void> _pickDate(BuildContext context) async {
+    final p = context.read<ReservationProvider>();
+    final picked = await showDatePicker(
       context: context,
-      initialTime: isStartTime ? (startTime ?? TimeOfDay.now()) : (endTime ?? TimeOfDay.now()),
-      builder: (BuildContext context, Widget? child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) {
-      if (picked.minute == 0) {
-        setState(() {
-          if (isStartTime) {
-            startTime = picked;
-          } else {
-            endTime = picked;
-          }
-        });
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Please select a full hour (e.g., 12:00, 13:00, etc.)')),
-        );
-      }
-    }
-  }
-
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: selectedDate ?? DateTime.now(),
-      firstDate: DateTime(2000),
+      initialDate: p.selectedDate ?? DateTime.now(),
+      firstDate: DateTime.now(),
       lastDate: DateTime(2100),
     );
-    if (picked != null && picked != selectedDate) {
-      setState(() {
-        selectedDate = picked;
-      });
+    if (picked != null) p.setDate(picked);
+  }
+
+  Future<void> _pickTime(BuildContext context, bool isStart) async {
+    final p = context.read<ReservationProvider>();
+    final cur = isStart ? p.startTime : p.endTime;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: cur ?? TimeOfDay.now(),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    if (picked.minute != 0) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Please choose a full hour (e.g. 10:00, 11:00)'),
+      ));
+      return;
+    }
+    if (isStart) {
+      p.setStartTime(picked);
+    } else {
+      p.setEndTime(picked);
     }
   }
 
-  Future<void> _makeReservation() async {
-    if (selectedDate != null && startTime != null && endTime != null && selectedClasses.isNotEmpty) {
-      try {
-        final formattedDate =
-            "${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}";
-        final formattedStartTime =
-            "${startTime!.hour.toString().padLeft(2, '0')}:${startTime!.minute.toString().padLeft(2, '0')}:00";
-        final formattedEndTime =
-            "${endTime!.hour.toString().padLeft(2, '0')}:${endTime!.minute.toString().padLeft(2, '0')}:00";
-
-        var response = await http.put(
-          Uri.parse('http://10.31.19.70/localconnect/updateClassStatus.php'),
-          headers: {"Content-Type": "application/json"},
-          body: jsonEncode({
-            'date': formattedDate,
-            'start_time': formattedStartTime,
-            'end_time': formattedEndTime,
-            'classes': selectedClasses,
-          }),
-        );
-
-        if (response.statusCode == 200) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Your reservation has been made successfully')),
-          );
-        } else {
-          throw Exception('Failed to update class status');
-        }
-      } catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
-      }
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Please select date, start time, end time, and at least one class!')),
-      );
+  Future<void> _fetchAndNavigate(BuildContext context) async {
+    final p = context.read<ReservationProvider>();
+    await p.fetchAvailableClasses();
+    if (!context.mounted) return;
+    if (p.error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(p.error!)));
+      return;
     }
+    if (p.availableClasses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No available classrooms for this slot'),
+      ));
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AvailableClassesPage()),
+    );
   }
 
-  Future<void> _navigateToAvailableClassesPage(BuildContext context) async {
-    if (availableClasses.isNotEmpty) {
-      final List<String>? selected = await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => AvailableClassesPage(
-            availableClasses: availableClasses,
-            selectedDate: selectedDate!,
-            startTime: startTime!,
-            endTime: endTime!,
-          ),
-        ),
-      );
-      if (selected != null && selected.isNotEmpty) {
-        setState(() {
-          selectedClasses = selected;
-        });
-      }
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No available classes to select!')),
-      );
-    }
+  Future<void> _confirm(BuildContext context) async {
+    final p = context.read<ReservationProvider>();
+    final ok = await p.makeReservation();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok
+          ? 'Reservation confirmed!'
+          : (p.error ?? 'Reservation failed')),
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         title: const Text(
           'Make a Reservation',
-          style: TextStyle(color: Colors.white),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
         ),
-        backgroundColor: Colors.black12.withOpacity(0.81),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
-      body: Container(
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: AssetImage('assets/photos/reservation.jpg'),
-            fit: BoxFit.cover,
-          ),
-        ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(10.0),
-              ),
-              padding: EdgeInsets.all(20.0),
-              child: ListView(
-                children: <Widget>[
-                  // Date selection widget
-                  Container(
-                    margin: EdgeInsets.only(bottom: 20.0),
-                    padding: EdgeInsets.all(10.0),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white),
-                      borderRadius: BorderRadius.circular(10.0),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Select a Date',
-                          style: TextStyle(fontSize: 20.0, color: Colors.white),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => _selectDate(context),
-                          child: Text('Select Date', style: TextStyle(fontSize: 18.0, color: Colors.white)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Color.fromRGBO(174, 32, 41, 1),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10.0),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 20.0),
-                        Text(
-                          selectedDate == null ? 'No Date Chosen' : 'Selected Date: ${selectedDate!.toString().split(' ')[0]}',
-                          style: TextStyle(fontSize: 18.0, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Start time selection widget
-                  Container(
-                    margin: EdgeInsets.only(bottom: 20.0),
-                    padding: EdgeInsets.all(10.0),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white),
-                      borderRadius: BorderRadius.circular(10.0),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Select Start Time',
-                          style: TextStyle(fontSize: 20.0, color: Colors.white),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => _selectTime(context, true),
-                          child: Text('Select Start Time', style: TextStyle(fontSize: 18.0, color: Colors.white)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Color.fromRGBO(174, 32, 41, 1),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10.0),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 20.0),
-                        Text(
-                          startTime == null ? 'No Start Time Chosen' : 'Selected Start Time: ${startTime!.format(context)}',
-                          style: TextStyle(fontSize: 18.0, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // End time selection widget
-                  Container(
-                    margin: EdgeInsets.only(bottom: 20.0),
-                    padding: EdgeInsets.all(10.0),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white),
-                      borderRadius: BorderRadius.circular(10.0),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Select End Time',
-                          style: TextStyle(fontSize: 20.0, color: Colors.white),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => _selectTime(context, false),
-                          child: Text('Select End Time', style: TextStyle(fontSize: 18.0, color: Colors.white)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Color.fromRGBO(174, 32, 41, 1),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10.0),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 20.0),
-                        Text(
-                          endTime == null ? 'No End Time Chosen' : 'Selected End Time: ${endTime!.format(context)}',
-                          style: TextStyle(fontSize: 18.0, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Class selection button and display selected classes
-                  Container(
-                    margin: EdgeInsets.only(bottom: 20.0),
-                    padding: EdgeInsets.all(10.0),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white),
-                      borderRadius: BorderRadius.circular(10.0),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'Select a Class',
-                          style: TextStyle(fontSize: 20.0, color: Colors.white),
-                        ),
-                        ElevatedButton(
-                          onPressed: () async {
-                            await _fetchAvailableClasses();
-                            await _navigateToAvailableClassesPage(context);
-                          },
-                          child: Text('Select Classes', style: TextStyle(fontSize: 18.0, color: Colors.white)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Color.fromRGBO(174, 32, 41, 1),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10.0),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 20.0),
-                        Text(
-                          selectedClasses.isEmpty ? 'No Classes Selected' : 'Selected Classes: ${selectedClasses.join(', ')}',
-                          style: TextStyle(fontSize: 18.0, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Make reservation button
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 1,
-                    ),
-                    child: TextButton(
-                      onPressed: _makeReservation,
-                      child: Container(
-                        width: MediaQuery.of(context).size.width,
-                        padding: const EdgeInsets.all(16.0),
-                        decoration: BoxDecoration(
-                          color: Color.fromRGBO(174, 32, 41, 1),
-                          borderRadius: BorderRadius.circular(10.0),
-                        ),
-                        child: Center(
-                          child: Text(
-                            'Make Reservation',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Background
+          Image.asset('assets/photos/reservation.jpg', fit: BoxFit.cover),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withOpacity(0.25),
+                  Colors.black.withOpacity(0.70),
                 ],
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class AvailableClassesPage extends StatefulWidget {
-  final List<Map<String, String>> availableClasses;
-  final DateTime selectedDate;
-  final TimeOfDay startTime;
-  final TimeOfDay endTime;
-
-  AvailableClassesPage({
-    Key? key,
-    required this.availableClasses,
-    required this.selectedDate,
-    required this.startTime,
-    required this.endTime,
-  }) : super(key: key);
-
-  @override
-  _AvailableClassesPageState createState() => _AvailableClassesPageState();
-}
-
-class _AvailableClassesPageState extends State<AvailableClassesPage> {
-  List<String> selectedClasses = [];
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Available Classes'),
-        backgroundColor: Colors.deepPurple,
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Selected Date: ${widget.selectedDate.toString().split(' ')[0]}',
-                  style: TextStyle(fontSize: 18),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Selected Time: ${widget.startTime.format(context)} - ${widget.endTime.format(context)}',
-                  style: TextStyle(fontSize: 18),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: widget.availableClasses.length,
-              itemBuilder: (context, index) {
-                final classData = widget.availableClasses[index];
-                final className = classData['name']!;
-                final startTime = widget.startTime.format(context);
-                final endTime = widget.endTime.format(context);
-                return ListTile(
-                  title: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(className),
-                      SizedBox(height: 4),
-                      Text("Start Time: $startTime, End Time: $endTime"),
-                    ],
-                  ),
-                  trailing: Checkbox(
-                    value: selectedClasses.contains(className),
-                    onChanged: (bool? value) {
-                      setState(() {
-                        if (value == true) {
-                          selectedClasses.add(className);
-                        } else {
-                          selectedClasses.remove(className);
-                        }
-                      });
-                    },
-                  ),
+          // Content
+          SafeArea(
+            child: Consumer<ReservationProvider>(
+              builder: (ctx, p, _) {
+                if (p.isLoading) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  );
+                }
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  children: [
+                    _GlassSlot(
+                      icon: Icons.calendar_today_rounded,
+                      label: 'Date',
+                      value: p.selectedDate == null
+                          ? 'Tap to select date'
+                          : p.selectedDate!
+                              .toString()
+                              .split(' ')[0],
+                      onTap: () => _pickDate(ctx),
+                      filled: p.selectedDate != null,
+                    ),
+                    const SizedBox(height: 12),
+                    _GlassSlot(
+                      icon: Icons.schedule_rounded,
+                      label: 'Start Time',
+                      value: p.startTime == null
+                          ? 'Tap to select start time'
+                          : p.startTime!.format(ctx),
+                      onTap: () => _pickTime(ctx, true),
+                      filled: p.startTime != null,
+                    ),
+                    const SizedBox(height: 12),
+                    _GlassSlot(
+                      icon: Icons.schedule_rounded,
+                      label: 'End Time',
+                      value: p.endTime == null
+                          ? 'Tap to select end time'
+                          : p.endTime!.format(ctx),
+                      onTap: () => _pickTime(ctx, false),
+                      filled: p.endTime != null,
+                    ),
+                    const SizedBox(height: 12),
+                    _GlassSlot(
+                      icon: Icons.meeting_room_rounded,
+                      label: 'Classroom',
+                      value: p.selectedClasses.isEmpty
+                          ? 'Tap to choose classroom(s)'
+                          : p.selectedClasses.join(', '),
+                      onTap: () => _fetchAndNavigate(ctx),
+                      filled: p.selectedClasses.isNotEmpty,
+                    ),
+                    const SizedBox(height: 28),
+                    // Progress indicators
+                    _StepIndicator(provider: p),
+                    const SizedBox(height: 20),
+                    // Confirm button
+                    SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: p.canReserve
+                            ? () => _confirm(ctx)
+                            : null,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.canReserve
+                              ? Colors.white
+                              : Colors.white30,
+                          foregroundColor: const Color(0xFFAE2029),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          disabledBackgroundColor: Colors.white24,
+                          disabledForegroundColor: Colors.white54,
+                        ),
+                        icon: const Icon(Icons.check_circle_outline_rounded),
+                        label: const Text(
+                          'Confirm Reservation',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 16),
+                        ),
+                      ),
+                    ),
+                  ],
                 );
               },
-            ),
-          ),
-          Container(
-            padding: EdgeInsets.all(16),
-            color: Colors.grey[200],
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Selected Classes: ${selectedClasses.length}',
-                  style: TextStyle(fontSize: 16),
-                ),
-                ElevatedButton(
-                  onPressed: selectedClasses.isEmpty
-                      ? null
-                      : () {
-                    Navigator.pop(context, selectedClasses);
-                  },
-                  child: Text('Confirm Selection', style: TextStyle(color: Colors.white)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: selectedClasses.isEmpty ? Colors.black54 : Colors.deepPurple,
-                  ),
-                ),
-              ],
             ),
           ),
         ],
@@ -497,3 +213,285 @@ class _AvailableClassesPageState extends State<AvailableClassesPage> {
   }
 }
 
+// ── Glass slot card ───────────────────────────────────────────────────────────
+
+class _GlassSlot extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  final bool filled;
+
+  const _GlassSlot({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+    required this.filled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: filled
+                  ? Colors.white.withOpacity(0.22)
+                  : Colors.white.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: filled
+                    ? Colors.white.withOpacity(0.5)
+                    : Colors.white.withOpacity(0.2),
+                width: 1.2,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: filled
+                        ? Colors.white.withOpacity(0.3)
+                        : Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(icon,
+                      color: Colors.white,
+                      size: 22),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.65),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        value,
+                        style: TextStyle(
+                          color: filled
+                              ? Colors.white
+                              : Colors.white.withOpacity(0.5),
+                          fontSize: 15,
+                          fontWeight: filled
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded,
+                    color: Colors.white.withOpacity(0.5)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Step indicator ────────────────────────────────────────────────────────────
+
+class _StepIndicator extends StatelessWidget {
+  final ReservationProvider provider;
+  const _StepIndicator({required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = [
+      provider.selectedDate != null,
+      provider.startTime != null && provider.endTime != null,
+      provider.selectedClasses.isNotEmpty,
+    ];
+    final done = steps.where((s) => s).length;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: Colors.white.withOpacity(0.2), width: 1),
+          ),
+          child: Row(
+            children: [
+              Text(
+                'Step $done of 3',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: done / 3,
+                    backgroundColor: Colors.white24,
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(Colors.white),
+                    minHeight: 6,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Available classes page ────────────────────────────────────────────────────
+
+class AvailableClassesPage extends StatefulWidget {
+  const AvailableClassesPage({super.key});
+
+  @override
+  State<AvailableClassesPage> createState() => _AvailableClassesPageState();
+}
+
+class _AvailableClassesPageState extends State<AvailableClassesPage> {
+  late List<String> _local;
+
+  @override
+  void initState() {
+    super.initState();
+    _local = List.of(context.read<ReservationProvider>().selectedClasses);
+  }
+
+  void _commit() {
+    final p = context.read<ReservationProvider>();
+    for (final c in p.availableClasses) {
+      final want = _local.contains(c);
+      final has = p.selectedClasses.contains(c);
+      if (want != has) p.toggleClass(c);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final p = context.watch<ReservationProvider>();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Available Classrooms'),
+        backgroundColor: scheme.primaryContainer,
+        foregroundColor: scheme.onPrimaryContainer,
+      ),
+      body: Column(
+        children: [
+          // Info bar
+          Container(
+            width: double.infinity,
+            color: scheme.surfaceContainerLow,
+            padding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            child: Text(
+              '${p.selectedDate?.toString().split(' ')[0] ?? ''} · '
+              '${p.startTime?.format(context) ?? ''} – '
+              '${p.endTime?.format(context) ?? ''}',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          // List
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: p.availableClasses.length,
+              itemBuilder: (_, i) {
+                final name = p.availableClasses[i];
+                final sel = _local.contains(name);
+                return Card(
+                  margin: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 4),
+                  color: sel
+                      ? scheme.primaryContainer
+                      : scheme.surfaceContainerLow,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.meeting_room_outlined,
+                      color: sel
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      name,
+                      style: TextStyle(
+                        fontWeight: sel
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: sel
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurface,
+                      ),
+                    ),
+                    trailing: Checkbox(
+                      value: sel,
+                      activeColor: scheme.primary,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4)),
+                      onChanged: (v) => setState(() {
+                        if (v == true) {
+                          _local.add(name);
+                        } else {
+                          _local.remove(name);
+                        }
+                      }),
+                    ),
+                    onTap: () => setState(() {
+                      if (sel) {
+                        _local.remove(name);
+                      } else {
+                        _local.add(name);
+                      }
+                    }),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: FilledButton(
+            onPressed: _local.isEmpty ? null : _commit,
+            child: Text('Confirm  (${_local.length} selected)'),
+          ),
+        ),
+      ),
+    );
+  }
+}

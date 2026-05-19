@@ -1,28 +1,26 @@
 <?php
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "localconnect";
+require_once __DIR__ . '/db.php';
+require_method('GET');
 
-$conn = new mysqli($servername, $username, $password, $dbname);
+$f = require_get_fields(['date', 'start_time', 'end_time']);
+$conn = db_connect();
 
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-$date = $_GET['date'];
-$start_time = $_GET['start_time'];
-$end_time = $_GET['end_time'];
-
-$sql = "SELECT class_name FROM reservation
-        WHERE date = ? AND class_status = 'Available'
-        AND (
-            (start_time <= ? AND end_time > ?) OR
-            (start_time < ? AND end_time >= ?) OR
-            (start_time >= ? AND end_time <= ?)
-        )";
-$stmt = $conn->prepare($sql);
-$stmt->bind_param("sssssss", $date, $start_time, $start_time, $end_time, $end_time, $start_time, $end_time);
+$stmt = $conn->prepare(
+    "SELECT class_name FROM reservation
+     WHERE date = ? AND class_status = 'Available'
+     AND (
+         (start_time <= ? AND end_time > ?) OR
+         (start_time < ? AND end_time >= ?) OR
+         (start_time >= ? AND end_time <= ?)
+     )"
+);
+$stmt->bind_param(
+    "sssssss",
+    $f['date'],
+    $f['start_time'], $f['start_time'],
+    $f['end_time'],   $f['end_time'],
+    $f['start_time'], $f['end_time']
+);
 $stmt->execute();
 $result = $stmt->get_result();
 
@@ -31,9 +29,7 @@ while ($row = $result->fetch_assoc()) {
     $classes[] = $row['class_name'];
 }
 
-echo json_encode($classes);
-
 $stmt->close();
 $conn->close();
-?>
 
+api_success($classes);

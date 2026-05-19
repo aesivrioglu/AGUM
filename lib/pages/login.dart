@@ -1,178 +1,296 @@
-import 'package:comp202/pages/homescreen.dart';
-import 'package:comp202/pages/signup.dart';
 import 'package:flutter/material.dart';
-import '../constants.dart';
-import 'package:http/http.dart' as http;
-import 'package:fluttertoast/fluttertoast.dart';
-import 'dart:convert';
+import '../services/auth_service.dart';
+import '../services/api_client.dart';
+import '../theme/transitions.dart';
+import 'homescreen.dart';
+import 'signup.dart';
 
-class LoginScreen extends StatelessWidget {
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
 
-  TextEditingController email = TextEditingController();
-  TextEditingController password = TextEditingController();
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
 
-  Future Login(BuildContext cont) async {
-    if(email.text == "" || password.text == ""){
-      Fluttertoast.showToast(
-        msg: "Please enter your Email and Password",
-        toastLength: Toast.LENGTH_SHORT,
-        gravity: ToastGravity.CENTER,
-        fontSize: 16.0,
-      );
-    }else{
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _auth = AuthService();
 
-      var url =  "http://10.31.19.70/localconnect/login.php";
-      var response = await http.post(Uri.parse(url), body: {
-        "email": email.text,
-        "password": password.text,
-      },);
+  late final AnimationController _anim;
+  late final Animation<double> _headerFade;
+  late final Animation<Offset> _cardSlide;
 
-      var data = json.decode(response.body);
+  bool _isLoading = false;
+  bool _obscure = true;
 
-      if(data == "success"){
-        Navigator.push(cont, MaterialPageRoute(builder: (context) => HomeScreen()));
-      }else{
-        Fluttertoast.showToast(
-          msg: "Email or Password was wrong",
-          toastLength: Toast.LENGTH_SHORT,
-          gravity: ToastGravity.CENTER,
-          fontSize: 16.0,
-        );
-      }
-    }
-
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _headerFade = CurvedAnimation(
+      parent: _anim,
+      curve: const Interval(0, 0.6, curve: Curves.easeOut),
+    );
+    _cardSlide = Tween<Offset>(
+      begin: const Offset(0, 0.18),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _anim,
+      curve: const Interval(0.25, 1, curve: Curves.easeOutCubic),
+    ));
+    _anim.forward();
   }
 
   @override
+  void dispose() {
+    _anim.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (email.isEmpty || password.isEmpty) {
+      _snack('Please enter your email and password');
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      final ok = await _auth.login(email, password);
+      if (!mounted) return;
+      if (ok) {
+        Navigator.pushReplacement(context, AppRoute.fade(const HomeScreen()));
+      } else {
+        _snack('Email or password is incorrect');
+      }
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+    } catch (_) {
+      if (mounted) _snack('Login failed. Check your connection.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _snack(String msg) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(msg)));
+
+  @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: MediaQuery.of(context).size.height,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned(
-              child: Image.asset(
-                "assets/photos/logo.jpg",
-                width: 80,
+      resizeToAvoidBottomInset: true,
+      body: Stack(
+        children: [
+          // ── Gradient background ───────────────────────────────────────
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF6B1218),
+                  Color(0xFFAE2029),
+                  Color(0xFFC94455),
+                ],
+                stops: [0.0, 0.55, 1.0],
               ),
-              top: -120,
-              left: 0, // Set to null to allow the right property to take effect
-              right: 0,
             ),
-            SingleChildScrollView(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(height: 100),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 20,
-                    ),
-                    child: Container(
-                      child: TextFormField(
-                        controller: email,
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: 'xyz@mail.com',
-                          hintStyle: TextStyle(color: Colors.white),
-                          prefixIcon: Icon(
-                            Icons.person,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(borderRadius),
-                        color: Color.fromRGBO(205, 103, 103, 0.5),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 20,
-                    ),
-                    child: Container(
-                      child: TextFormField(
-                        controller: password,
-                        obscureText: true,
-                        obscuringCharacter: "*",
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: '******',
-                          hintStyle: TextStyle(color: Colors.white),
-                          prefixIcon: Icon(
-                            Icons.lock,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(borderRadius),
-                        color: Color.fromRGBO(205, 103, 103, 0.5),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 1,
-                    ),
-                    child: TextButton(
-                      onPressed: () {
-                         Login(context);
-                      },
-                      child: Container(
-                        width: MediaQuery.of(context).size.width,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Center(
-                            child: Text(
-                              'LOGIN',
-                              style: TextStyle(
-                                color: Colors.white,
+          ),
+
+          SafeArea(
+            child: Column(
+              children: [
+                // ── Logo / Header ─────────────────────────────────────
+                Expanded(
+                  flex: 38,
+                  child: FadeTransition(
+                    opacity: _headerFade,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Hero(
+                          tag: 'agum_logo',
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.35),
+                                  blurRadius: 24,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset(
+                                'assets/photos/logo.jpg',
+                                width: 88,
+                                height: 88,
+                                fit: BoxFit.cover,
                               ),
                             ),
                           ),
                         ),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'AGUM',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ankara Güven Üniversitesi',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.white.withOpacity(0.78),
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ── Form card ────────────────────────────────────────
+                Expanded(
+                  flex: 62,
+                  child: SlideTransition(
+                    position: _cardSlide,
+                    child: FadeTransition(
+                      opacity: Tween<double>(begin: 0, end: 1).animate(
+                        CurvedAnimation(
+                          parent: _anim,
+                          curve: const Interval(0.3, 1),
+                        ),
+                      ),
+                      child: Container(
+                        width: double.infinity,
                         decoration: BoxDecoration(
-                          color: Color.fromRGBO(174,32,41,1),
-                          borderRadius: BorderRadius.circular(borderRadius),
+                          color: scheme.surface,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(36),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.12),
+                              blurRadius: 40,
+                              offset: const Offset(0, -4),
+                            ),
+                          ],
+                        ),
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(28, 36, 28, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Welcome back',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall
+                                    ?.copyWith(color: scheme.onSurface),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Sign in to your account',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: 32),
+                              TextField(
+                                controller: _emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                decoration: const InputDecoration(
+                                  labelText: 'Email',
+                                  prefixIcon: Icon(Icons.email_outlined),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              TextField(
+                                controller: _passwordCtrl,
+                                obscureText: _obscure,
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) => _login(),
+                                decoration: InputDecoration(
+                                  labelText: 'Password',
+                                  prefixIcon:
+                                      const Icon(Icons.lock_outlined),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(_obscure
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined),
+                                    onPressed: () => setState(
+                                        () => _obscure = !_obscure),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 30),
+                              FilledButton(
+                                onPressed: _isLoading ? null : _login,
+                                child: _isLoading
+                                    ? const SizedBox(
+                                        height: 22,
+                                        width: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text('Sign In'),
+                              ),
+                              const SizedBox(height: 22),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    "Don't have an account? ",
+                                    style: TextStyle(
+                                        color: scheme.onSurfaceVariant),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => Navigator.push(
+                                      context,
+                                      AppRoute.slide(const SignUpScreen()),
+                                    ),
+                                    child: Text(
+                                      'Register',
+                                      style: TextStyle(
+                                        color: scheme.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  SizedBox(
-                    height: 25,
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text("Don't you have an account ? "),
-                      GestureDetector(
-                        child: Text(
-                          'REGISTER',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            decoration: TextDecoration.underline,
-                          ),
-                        ),
-                        onTap: () {
-                         Navigator.push(context, MaterialPageRoute(builder: (context) => SignUpScreen()));
-                        },
-                      )
-                    ],
-                  )
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
-

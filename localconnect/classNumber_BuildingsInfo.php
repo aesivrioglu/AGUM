@@ -1,38 +1,31 @@
 <?php
-header('Content-Type: application/json');
+require_once __DIR__ . '/db.php';
+require_method('GET');
 
-$servername = "localhost";
-$username = "root";
-$password = "";
-$database = "localconnect";
+$conn = db_connect();
 
-$conn = new mysqli($servername, $username, $password, $database);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-$sql = "SELECT b.building_id, b.NAME, b.imageURL, b.TYPE, GROUP_CONCAT(c.class_name) as classNames
-        FROM buildings b
-        LEFT JOIN exmpclasses c ON b.building_id = c.building_id
-        GROUP BY b.building_id";
-$result = $conn->query($sql);
+$result = $conn->query(
+    "SELECT b.building_id, b.NAME, b.imageURL, b.TYPE,
+            GROUP_CONCAT(c.class_name ORDER BY c.class_name) AS classNames
+     FROM buildings b
+     LEFT JOIN exmpclasses c ON b.building_id = c.building_id
+     GROUP BY b.building_id
+     ORDER BY b.building_id"
+);
 
 $buildings = [];
-if ($result->num_rows > 0) {
-    while ($row = $result->fetch_assoc()) {
-        $buildings[] = [
-            'name' => $row['NAME'],
-            'imageURL' => $row['imageURL'],
-            'type' => $row['TYPE'],
-            'classNames' => explode(",", $row['classNames']),
-            'buildingId' => $row['building_id'] // Ensure to fetch the building_id correctly from the database
-        ];
-    }
-    echo json_encode($buildings);
-} else {
-    echo json_encode([]);
+while ($row = $result->fetch_assoc()) {
+    $buildings[] = [
+        'buildingId' => (int) $row['building_id'],
+        'name'       => $row['NAME'],
+        'imageURL'   => $row['imageURL'],
+        'type'       => $row['TYPE'],
+        'classNames' => $row['classNames'] !== null
+            ? explode(",", $row['classNames'])
+            : [],
+    ];
 }
 
 $conn->close();
-?>
+
+api_success($buildings);

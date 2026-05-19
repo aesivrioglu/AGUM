@@ -1,18 +1,21 @@
 <?php
-header('Content-Type: application/json');
+require_once __DIR__ . '/db.php';
+require_method('GET');
 
-$conn = new mysqli("localhost", "root", "", "localconnect");
-if ($conn->connect_error) {
-    http_response_code(500);
-    echo json_encode([]);
-    exit;
+$buildingId = intval($_GET['buildingId'] ?? 0);
+$classId    = intval($_GET['classId']    ?? 0);
+
+if ($buildingId <= 0 || $classId <= 0) {
+    api_error('Invalid buildingId or classId', 422);
 }
 
-$buildingId = isset($_GET['buildingId']) ? intval($_GET['buildingId']) : 0;
-$classId    = isset($_GET['classId'])    ? intval($_GET['classId'])    : 0;
+$conn = db_connect();
 
 $stmt = $conn->prepare(
-    "SELECT comment, created_at FROM comments WHERE building_id = ? AND class_id = ?"
+    "SELECT comment, created_at
+     FROM comments
+     WHERE building_id = ? AND class_id = ?
+     ORDER BY created_at ASC"
 );
 $stmt->bind_param("ii", $buildingId, $classId);
 $stmt->execute();
@@ -26,8 +29,7 @@ while ($row = $result->fetch_assoc()) {
     ];
 }
 
-echo json_encode($comments);
-
 $stmt->close();
 $conn->close();
-?>
+
+api_success($comments);

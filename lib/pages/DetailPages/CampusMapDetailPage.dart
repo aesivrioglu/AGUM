@@ -1,175 +1,78 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'package:provider/provider.dart';
+import '../../models/building.dart';
+import '../../models/comment.dart';
+import '../../providers/campus_provider.dart';
+import '../../providers/reservation_provider.dart';
+import '../../services/api_client.dart';
 
-void main() {
-  runApp(MaterialApp(
-    home: CampusMapDetailPage(),
-  ));
-}
-
-class Building {
-  final String name;
-  final String imageURL;
-  final String type;
-  final List<String> classNames;
-  final int buildingId;
-
-  Building({
-    required this.name,
-    required this.imageURL,
-    required this.type,
-    required this.classNames,
-    required this.buildingId,
-  });
-
-  factory Building.fromJson(Map<String, dynamic> json) {
-    return Building(
-      name: json['name'] ?? '',
-      imageURL: json['imageURL'] ?? '',
-      type: json['type'] ?? '',
-      classNames: List<String>.from(json['classNames'] ?? []),
-      buildingId: int.tryParse(json['buildingId'].toString()) ?? 0,
-    );
-  }
-}
 class CampusMapDetailPage extends StatefulWidget {
+  const CampusMapDetailPage({super.key});
+
   @override
-  _CampusMapDetailPageState createState() => _CampusMapDetailPageState();
+  State<CampusMapDetailPage> createState() => _CampusMapDetailPageState();
 }
 
 class _CampusMapDetailPageState extends State<CampusMapDetailPage> {
-  late Future<List<Building>> futureBuildings;
-
   @override
   void initState() {
     super.initState();
-    futureBuildings = fetchBuildings();
-  }
-
-  Future<List<Building>> fetchBuildings() async {
-    final response = await http.get(Uri.parse('http://10.31.19.70/localconnect/classNumber_BuildingsInfo.php'));
-    if (response.statusCode == 200) {
-      List<dynamic> data = jsonDecode(response.body);
-      return data.map((json) => Building.fromJson(json)).toList();
-    } else {
-      throw Exception('Failed to load buildings');
-    }
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => context.read<CampusProvider>().fetchBuildings());
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Campus Map Detail'),
-      ),
-      body: FutureBuilder<List<Building>>(
-        future: futureBuildings,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return Center(child: CircularProgressIndicator());
-          } else if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error.toString()}'));
-          } else if (snapshot.hasData && snapshot.data != null) {
-            // Toplam sınıf sayısını hesapla
-            int totalClassCount = snapshot.data!.fold(
-                0, (previousValue, building) => previousValue + building.classNames.length);
-
-            return ListView.builder(
-              itemCount: snapshot.data!.length,
-              itemBuilder: (context, index) {
-                Building building = snapshot.data![index];
-                // Başlangıç sınıf numarasını hesapla
-                int startClassId = index == 0 ? 1 : snapshot.data!.sublist(0, index).fold(
-                    0, (previousValue, building) => previousValue + building.classNames.length) + 1;
-
-                return ListTile(
-                  title: Row(
-                    children: [
-                      SizedBox(
-                        width: 180,
-                        height: 180,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.network(
-                            building.imageURL,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 20),
-                      Expanded(
-                        child: Text(
-                          building.name,
-                          style: TextStyle(fontSize: 16),
-                        ),
-                      ),
-                    ],
-                  ),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => PageManager(
-                          buildingId: building.buildingId,
-                          buildName: building.name,
-                          classNames: building.classNames,
-                          totalClassCount: totalClassCount,
-                          startClassId: startClassId,
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          } else {
-            return Center(child: Text('No data available'));
+      appBar: AppBar(title: const Text('Campus Map')),
+      body: Consumer<CampusProvider>(
+        builder: (_, p, __) {
+          if (p.isLoading) {
+            return const Center(child: CircularProgressIndicator());
           }
-        },
-      ),
-      backgroundColor: Colors.white,
-    );
-  }
-}
-
-class PageManager extends StatelessWidget {
-  final List<String> classNames;
-  final String buildName;
-  final int buildingId;
-  final int totalClassCount;
-  final int startClassId;
-
-  PageManager({
-    required this.classNames,
-    required this.buildName,
-    required this.buildingId,
-    required this.totalClassCount,
-    required this.startClassId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('All Classes of $buildName'),
-      ),
-      body: ListView.builder(
-        itemCount: classNames.length,
-        itemBuilder: (context, index) {
-          int classId = startClassId + index;
-          return ListTile(
-            title: Text(classNames[index]),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => DynamicPage(
-                    buildingId: buildingId,
-                    classId: classId,
-                    className: classNames[index],
+          if (p.error != null) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.error_outline_rounded,
+                      size: 48, color: scheme.error),
+                  const SizedBox(height: 12),
+                  Text(p.error!,
+                      style:
+                          TextStyle(color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => p.fetchBuildings(),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Retry'),
+                    style: FilledButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 12)),
                   ),
-                ),
+                ],
+              ),
+            );
+          }
+          if (p.buildings.isEmpty) {
+            return const Center(child: Text('No buildings available'));
+          }
+
+          int startId = 1;
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: p.buildings.length,
+            itemBuilder: (_, i) {
+              final b = p.buildings[i];
+              final thisStart = startId;
+              startId += b.classNames.length;
+
+              return _BuildingCard(
+                building: b,
+                startClassId: thisStart,
               );
             },
           );
@@ -179,401 +82,573 @@ class PageManager extends StatelessWidget {
   }
 }
 
-class DynamicPage extends StatefulWidget {
-  final int buildingId;
-  final int classId;
-  final String className;
+// ── Building card ─────────────────────────────────────────────────────────────
 
-  DynamicPage({
-    required this.buildingId,
-    required this.classId,
-    required this.className,
-  });
-
-  @override
-  _DynamicPageState createState() => _DynamicPageState();
-}
-
-class _DynamicPageState extends State<DynamicPage> {
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.className} - Class ${widget.classId}'),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              itemCount: 2,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => CommentPage(
-                              buildingId: widget.buildingId,
-                              classId: widget.classId,
-                              className: widget.className,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.purple[100],
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(width: 1.5, color: Colors.white),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                color: Colors.purple,
-                              ),
-                              child: const Icon(Icons.comment, color: Colors.white),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Container(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Comments',
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w500,
-                                              color: Colors.black,
-                                              fontSize: 18),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      'Tap to view and add comments',
-                                      style: TextStyle(color: Colors.grey[600], fontSize: 14),
-                                    )
-                                  ],
-                                ),
-                              ),
-                            )
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                } else if (index == 1) {
-                  return Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => DynamicPageofReservation(
-                              buildingId: widget.buildingId,
-                              classId: widget.classId,
-                              className: widget.className,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.blue[100],
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(width: 1.5, color: Colors.white),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                color: Colors.blue,
-                              ),
-                              child: const Icon(Icons.calendar_today, color: Colors.white),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Container(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Reservation',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w500,
-                                            color: Colors.black,
-                                            fontSize: 18,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      'Tap to make a reservation',
-                                      style: TextStyle(color: Colors.grey[600], fontSize: 14),
-                                    )
-                                  ],
-                                ),
-                              ),
-                            )
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }
-                return null;
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class CommentPage extends StatefulWidget {
-  final int buildingId;
-  final int classId;
-  final String className;
-
-  CommentPage({
-    required this.buildingId,
-    required this.classId,
-    required this.className,
-  });
-
-  @override
-  _CommentPageState createState() => _CommentPageState();
-}
-
-class _CommentPageState extends State<CommentPage> {
-  List<Comment> comments = [];
-  String newComment = "";
-  TextEditingController commentController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    getComments();
-  }
-
-  Future<void> getComments() async {
-    final response = await http.get(Uri.parse('http://10.31.19.70/localconnect/GetComments.php?buildingId=${widget.buildingId}&classId=${widget.classId}'));
-
-    if (response.statusCode == 200) {
-      var data = jsonDecode(response.body);
-      setState(() {
-        comments = List<Comment>.from(data.map((comment) => Comment.fromJson(comment)));
-      });
-    } else {
-      setState(() {
-        comments = [];
-      });
-    }
-  }
-
-  Future<void> addComment(String newComment) async {
-    final response = await http.post(
-      Uri.parse('http://10.31.19.70/localconnect/AddComment.php'),
-      body: {
-        'buildingId': widget.buildingId.toString(),
-        'classId': widget.classId.toString(),
-        'comment': newComment,
-      },
-    );
-
-    if (response.statusCode == 200) {
-      setState(() {
-        comments.add(
-          Comment(
-            text: newComment,
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
-    } else {
-      // Handle unsuccessful response
-    }
-  }
+class _BuildingCard extends StatelessWidget {
+  final Building building;
+  final int startClassId;
+  const _BuildingCard(
+      {required this.building, required this.startClassId});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Comments for ${widget.className}'),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              itemCount: comments.length,
-              itemBuilder: (context, index) {
-                final comment = comments[index];
-                return ListTile(
-                  title: Text(comment.text),
-                  subtitle: Text('${comment.timestamp.toString()}'),
-                );
-              },
+    final scheme = Theme.of(context).colorScheme;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PageManager(
+              building: building,
+              startClassId: startClassId,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: TextField(
-              controller: commentController,
-              decoration: InputDecoration(
-                hintText: 'Enter your comment',
-                suffixIcon: IconButton(
-                  icon: Icon(Icons.send),
-                  onPressed: () {
-                    addComment(commentController.text);
-                    commentController.clear();
-                  },
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Building image
+            ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.network(
+                  building.imageUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    color: scheme.surfaceContainerHighest,
+                    child: Icon(Icons.apartment_rounded,
+                        size: 48, color: scheme.onSurfaceVariant),
+                  ),
+                  loadingBuilder: (_, child, progress) =>
+                      progress == null
+                          ? child
+                          : Container(
+                              color: scheme.surfaceContainerHighest,
+                              child: const Center(
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2),
+                              ),
+                            ),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class Comment {
-  final String text;
-  final DateTime timestamp;
-
-  Comment({
-    required this.text,
-    required this.timestamp,
-  });
-
-  factory Comment.fromJson(Map<String, dynamic> json) {
-    return Comment(
-      text: json['text'] ?? '',
-      timestamp: DateTime.parse(json['timestamp'] ?? ''),
-    );
-  }
-}
-
-class ReservedTimesDetailPage extends StatelessWidget {
-  final String selectedClass;
-  final String classStatus;
-
-  ReservedTimesDetailPage({
-    Key? key,
-    required this.selectedClass,
-    required this.classStatus,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Text(
-                'Reserved Times for $selectedClass',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          building.name,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(
+                                  color: scheme.onSurface,
+                                  fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Icon(Icons.meeting_room_outlined,
+                                size: 14,
+                                color: scheme.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${building.classNames.length} rooms',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                      color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.chevron_right_rounded,
+                        color: scheme.onPrimaryContainer),
+                  ),
+                ],
               ),
-              if (classStatus == 'NotAvailable')
-                Text(
-                  'No available times',
-                  style: TextStyle(fontSize: 18),
-                ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class DynamicPageofReservation extends StatefulWidget {
+// ── Room list ─────────────────────────────────────────────────────────────────
+
+class PageManager extends StatelessWidget {
+  final Building building;
+  final int startClassId;
+  const PageManager(
+      {super.key, required this.building, required this.startClassId});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: Text('Rooms — ${building.name}')),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: building.classNames.length,
+        itemBuilder: (_, i) {
+          final classId = startClassId + i;
+          final name = building.classNames[i];
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.meeting_room_rounded,
+                    color: scheme.onSecondaryContainer, size: 20),
+              ),
+              title: Text(name,
+                  style: const TextStyle(fontWeight: FontWeight.w500)),
+              subtitle: Text('Room $classId'),
+              trailing:
+                  Icon(Icons.chevron_right_rounded,
+                      color: scheme.onSurfaceVariant),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DynamicPage(
+                    buildingId: building.id,
+                    classId: classId,
+                    className: name,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ── Room options ──────────────────────────────────────────────────────────────
+
+class DynamicPage extends StatelessWidget {
   final int buildingId;
   final int classId;
   final String className;
 
-  DynamicPageofReservation({
+  const DynamicPage({
+    super.key,
     required this.buildingId,
     required this.classId,
     required this.className,
   });
 
   @override
-  _DynamicPageofReservationState createState() => _DynamicPageofReservationState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('$className · Room $classId')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            _OptionCard(
+              icon: Icons.comment_rounded,
+              title: 'Comments',
+              subtitle: 'View and add comments for this room',
+              color: const Color(0xFF7C3AED),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CommentPage(
+                    buildingId: buildingId,
+                    classId: classId,
+                    className: className,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _OptionCard(
+              icon: Icons.calendar_month_rounded,
+              title: 'Reservation Status',
+              subtitle: 'See reserved time slots for this room',
+              color: const Color(0xFF3A5BF0),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DynamicPageofReservation(
+                    buildingId: buildingId,
+                    classId: classId,
+                    className: className,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _DynamicPageofReservationState extends State<DynamicPageofReservation> {
-  late Future<List<Map<String, dynamic>>> getUnavailableClassData;
+class _OptionCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _OptionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: color.withOpacity(0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: color.withOpacity(0.18)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        leading: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: Colors.white, size: 22),
+        ),
+        title: Text(title,
+            style: TextStyle(
+                fontWeight: FontWeight.w700, color: color.withOpacity(0.9))),
+        subtitle: Text(subtitle,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        trailing: Icon(Icons.chevron_right_rounded,
+            color: color.withOpacity(0.5)),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+// ── Comments page ─────────────────────────────────────────────────────────────
+
+class CommentPage extends StatefulWidget {
+  final int buildingId;
+  final int classId;
+  final String className;
+
+  const CommentPage({
+    super.key,
+    required this.buildingId,
+    required this.classId,
+    required this.className,
+  });
+
+  @override
+  State<CommentPage> createState() => _CommentPageState();
+}
+
+class _CommentPageState extends State<CommentPage> {
+  final _ctrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  List<Comment> _comments = [];
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    getUnavailableClassData = fetchUnavailableClassData();
+    _load();
   }
 
-  Future<List<Map<String, dynamic>>> fetchUnavailableClassData() async {
-    final response = await http.get(Uri.parse('http://10.31.19.70/localconnect/GetClassStatus.php?classId=${widget.classId}'));
-    if (response.statusCode == 200) {
-      List<dynamic> data = jsonDecode(response.body);
-      return List<Map<String, dynamic>>.from(data);
-    } else {
-      throw Exception('Failed to load unavailable class data');
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await context
+          .read<CampusProvider>()
+          .fetchComments(widget.buildingId, widget.classId);
+      if (!mounted) return;
+      setState(() { _comments = list; _loading = false; });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    try {
+      await context.read<CampusProvider>().addComment(
+          widget.buildingId, widget.classId, text);
+      if (!mounted) return;
+      setState(() {
+        _comments.add(Comment(text: text, timestamp: DateTime.now()));
+        _ctrl.clear();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollCtrl.hasClients) {
+          _scrollCtrl.animateTo(
+            _scrollCtrl.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.className} - Class ${widget.classId}'),
-      ),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: getUnavailableClassData,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return Center(child: CircularProgressIndicator());
-          } else if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error.toString()}'));
-          } else if (snapshot.hasData && snapshot.data != null && snapshot.data!.isNotEmpty) {
-            return ListView.builder(
-              itemCount: snapshot.data!.length,
-              itemBuilder: (context, index) {
-                final unavailableData = snapshot.data![index];
-                final startTime = unavailableData['start_time'];
-                final endTime = unavailableData['end_time'];
-                final className = unavailableData['class_name'];
-                final reservationDate = unavailableData['date'];
+    final scheme = Theme.of(context).colorScheme;
 
-                return ListTile(
-                  title: Text('Time: $startTime - $endTime - Class: $className - Reservation Date: $reservationDate'),
-                );
-              },
-            );
-          } else {
-            return Center(child: Text('No unavailable class data available'));
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.className)),
+      body: Column(
+        children: [
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _comments.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.forum_outlined,
+                                size: 48,
+                                color: scheme.onSurfaceVariant
+                                    .withOpacity(0.4)),
+                            const SizedBox(height: 10),
+                            Text('No comments yet',
+                                style: TextStyle(
+                                    color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.all(12),
+                        itemCount: _comments.length,
+                        itemBuilder: (_, i) {
+                          final c = _comments[i];
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(c.text,
+                                    style: const TextStyle(fontSize: 14)),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${c.timestamp.day}.${c.timestamp.month}.${c.timestamp.year} '
+                                  '${c.timestamp.hour.toString().padLeft(2, '0')}:'
+                                  '${c.timestamp.minute.toString().padLeft(2, '0')}',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                          color:
+                                              scheme.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+          // Comment input
+          Container(
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 12,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: const InputDecoration(
+                        hintText: 'Write a comment…',
+                        contentPadding: EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _send,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Icon(Icons.send_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Reservation status page ───────────────────────────────────────────────────
+
+class DynamicPageofReservation extends StatefulWidget {
+  final int buildingId;
+  final int classId;
+  final String className;
+
+  const DynamicPageofReservation({
+    super.key,
+    required this.buildingId,
+    required this.classId,
+    required this.className,
+  });
+
+  @override
+  State<DynamicPageofReservation> createState() =>
+      _DynamicPageofReservationState();
+}
+
+class _DynamicPageofReservationState
+    extends State<DynamicPageofReservation> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => context
+        .read<ReservationProvider>()
+        .fetchClassStatus(widget.classId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: Text('${widget.className} · Status')),
+      body: Consumer<ReservationProvider>(
+        builder: (_, p, __) {
+          if (p.isLoading) {
+            return const Center(child: CircularProgressIndicator());
           }
+          if (p.error != null) {
+            return Center(child: Text('Error: ${p.error}'));
+          }
+          if (p.classStatus.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_circle_outline_rounded,
+                      size: 52, color: scheme.primary),
+                  const SizedBox(height: 12),
+                  Text('No reservations found',
+                      style:
+                          TextStyle(color: scheme.onSurfaceVariant)),
+                ],
+              ),
+            );
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: p.classStatus.length,
+            itemBuilder: (_, i) {
+              final r = p.classStatus[i];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.block_rounded,
+                        color: scheme.onErrorContainer, size: 18),
+                  ),
+                  title: Text(
+                    '${r.startTime.substring(0, 5)} – ${r.endTime.substring(0, 5)}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(r.date),
+                  trailing: Chip(
+                    label: const Text('Reserved',
+                        style: TextStyle(fontSize: 11)),
+                    backgroundColor: scheme.errorContainer,
+                    labelStyle:
+                        TextStyle(color: scheme.onErrorContainer),
+                    padding: EdgeInsets.zero,
+                    side: BorderSide.none,
+                  ),
+                ),
+              );
+            },
+          );
         },
       ),
     );

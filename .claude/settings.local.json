@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "PowerShell(flutter *)"
+      "PowerShell(flutter *)",
+      "PowerShell(New-Item *)"
     ]
   }
 }
